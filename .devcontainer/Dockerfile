@@ -97,11 +97,26 @@ RUN echo 'eval "$(~/.local/bin/mise activate bash)"' >> ~/.bashrc && \
     echo 'eval "$(~/.local/bin/mise activate zsh)"' >> ~/.zshrc
 
 
-# Install uv (fast Python package manager).
-# Pinned to a version >= 14 days old at template release time. Astral
-# publishes versioned installers at https://astral.sh/uv/<version>/install.sh.
-# uv 0.5.0+ installs to ~/.local/bin (already on PATH from the mise step).
-RUN curl -LsSf https://astral.sh/uv/0.11.8/install.sh | sh
+# Install uv from the pinned official release archive without executing an installer.
+ARG TARGETARCH
+ARG UV_VERSION=0.13.7
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) arch=x86_64; sha=c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83 ;; \
+      arm64) arch=aarch64; sha=71279f8d3c67241e807b9d8db872d1bf541579fb9f08b7d1eb1682196d1e57dc ;; \
+      *) printf 'Unsupported architecture: %s\n' "$TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    asset="uv-${arch}-unknown-linux-gnu"; \
+    work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; \
+    curl --fail --silent --show-error --location --retry 3 \
+      "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${asset}.tar.gz" \
+      --output "$work/uv.tar.gz"; \
+    printf '%s  %s\n' "$sha" "$work/uv.tar.gz" | sha256sum --check --strict; \
+    mkdir -p "$HOME/.local/bin"; \
+    tar -xzOf "$work/uv.tar.gz" "$asset/uv" > "$work/uv"; \
+    tar -xzOf "$work/uv.tar.gz" "$asset/uvx" > "$work/uvx"; \
+    install -m 0755 "$work/uv" "$work/uvx" "$HOME/.local/bin/"; \
+    test "$(uv --version | cut -d ' ' -f 1-2)" = "uv $UV_VERSION"
 
 
 # Configure a 7-day release cooldown for uv globally.
